@@ -1,0 +1,228 @@
+<!-- join_room.html -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <title>WebRTC Test: Manual Join (Updated for Playback)</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .section { margin-bottom: 10px; }
+        #logs { border: 1px solid #ccc; padding: 10px; height: 200px; overflow-y: scroll; white-space: pre-wrap; }
+        audio { display: block; margin-top: 10px; width: 100%; }
+    </style>
+</head>
+<body>
+<h1>Manual Join Room</h1>
+
+<div class="section">
+    <strong>提示：</strong>推荐使用两个不同的浏览器或设备测试真实通话。<br>
+    如果在同一浏览器标签页听不到声音，可打开本地回放 (Local Audio) 进行自测。
+</div>
+
+<div class="section">
+    <label>Room ID: <input id="roomIdInput" placeholder="Enter room ID" /></label>
+    <label>Username: <input id="usernameInput" placeholder="Enter your name" /></label>
+    <button id="joinBtn">Join Room</button>
+</div>
+
+<div class="section">
+    <button id="callBtn" disabled>Start Call</button>
+    <button id="hangupBtn" disabled>Hang Up</button>
+    <button id="muteBtn" disabled>Mute</button>
+</div>
+
+<!-- 本地回放，用于自测麦克风声音 -->
+<div class="section">
+    <h3>Local Playback (for self-test)</h3>
+    <audio id="localAudio" controls></audio>
+</div>
+
+<!-- 远端播放 -->
+<div class="section">
+    <h3>Remote Audio</h3>
+    <audio id="remoteAudio" autoplay controls></audio>
+</div>
+
+<div id="logs" class="section"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@6/bundles/stomp.umd.min.js"></script>
+<script src="https://webrtc.github.io/adapter/adapter-latest.js"></script>
+<script>
+    const logs = document.getElementById('logs');
+    function log(msg) {
+        logs.textContent += msg + '\n';
+        logs.scrollTop = logs.scrollHeight;
+        console.log(msg);
+    }
+
+    let stompClient;
+    let pc = null;
+    let localStream = null;
+    let roomId = '';
+    let username = '';
+    const servers = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+
+    document.getElementById('joinBtn').onclick = () => {
+        roomId = document.getElementById('roomIdInput').value.trim();
+        username = document.getElementById('usernameInput').value.trim() || 'anonymous';
+        if (!roomId) { alert('Enter a room ID'); return; }
+
+        const socket = new SockJS('http://localhost:8080/ws');
+        stompClient = new StompJs.Client({
+            webSocketFactory: () => socket,
+            reconnectDelay: 5000,
+            onConnect: connectCallback,
+            onStompError: frame => log('Broker error: ' + frame.headers['message'])
+        });
+        stompClient.activate();
+    };
+
+    function connectCallback() {
+        log('Connected to broker.');
+
+        // 先订阅再发送加入
+        stompClient.subscribe('/topic/room/' + roomId, m => log('Room msg: ' + m.body));
+        stompClient.subscribe('/user/queue/reply', m => log('Reply: ' + m.body));
+        stompClient.subscribe('/topic/room/' + roomId + '/webrtc/offer', m => onOffer(JSON.parse(m.body).body));
+        stompClient.subscribe('/topic/room/' + roomId + '/webrtc/answer', m => onAnswer(JSON.parse(m.body).body));
+        stompClient.subscribe('/topic/room/' + roomId + '/webrtc/ice', m => onIce(JSON.parse(m.body).body));
+
+        stompClient.publish({
+            destination: '/app/join/' + roomId,
+            headers: { 'reply-to': '/user/queue/reply' },
+            body: JSON.stringify({ username, playerId: username, roomId, isLeader:false, roleName: username })
+        });
+        log('Joined as ' + username);
+        document.getElementById('callBtn').disabled = false;
+    }
+
+    document.getElementById('callBtn').onclick = async () => {
+        const peer = prompt('Peer username:'); if (!peer) return;
+
+        // 关闭之前连接
+        if (pc) { pc.close(); pc = null; }
+        if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+
+        pc = new RTCPeerConnection(servers);
+        pc.onicecandidate = e => {
+            if (e.candidate) {
+                stompClient.publish({
+                    destination: '/app/webrtc/ice/' + roomId,
+                    headers: { 'reply-to': '/user/queue/reply' },
+                    body: JSON.stringify({ from: username, to: peer,
+                        candidate: e.candidate.candidate,
+                        sdpMid: e.candidate.sdpMid,
+                        sdpMLineIndex: e.candidate.sdpMLineIndex
+                    })
+                });
+            }
+        };
+        pc.ontrack = e => {
+            const remoteAudio = document.getElementById('remoteAudio');
+            remoteAudio.srcObject = e.streams[0];
+            remoteAudio.play().catch(err => log('Remote autoplay blocked: ' + err));
+            log('Remote stream received');
+        };
+
+        try {
+            localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            // 本地回放
+            const localAudio = document.getElementById('localAudio');
+            localAudio.srcObject = localStream;
+            localAudio.play().catch(err => log('Local autoplay blocked: ' + err));
+
+            localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
+
+            stompClient.publish({
+                destination: '/app/webrtc/offer/' + roomId,
+                headers: { 'reply-to': '/user/queue/reply' },
+                body: JSON.stringify({ from: username, to: peer, sdp: offer.sdp })
+            });
+            log('Offer sent to ' + peer);
+
+            document.getElementById('hangupBtn').disabled = false;
+            document.getElementById('muteBtn').disabled = false;
+        } catch (err) {
+            log('Error during call setup: ' + err);
+        }
+    };
+
+    document.getElementById('hangupBtn').onclick = () => {
+        if (pc) { pc.close(); pc = null; log('Call ended'); }
+    };
+
+    document.getElementById('muteBtn').onclick = () => {
+        if (localStream) {
+            const track = localStream.getAudioTracks()[0];
+            track.enabled = !track.enabled;
+            document.getElementById('muteBtn').textContent = track.enabled ? 'Mute' : 'Unmute';
+        }
+    };
+
+    async function onOffer(o) {
+        const peer = o.from;
+        if (pc) { pc.close(); pc = null; }
+        if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+
+        pc = new RTCPeerConnection(servers);
+        pc.onicecandidate = e => {
+            if (e.candidate) {
+                stompClient.publish({
+                    destination: '/app/webrtc/ice/' + roomId,
+                    headers: { 'reply-to': '/user/queue/reply' },
+                    body: JSON.stringify({ from: username, to: peer,
+                        candidate: e.candidate.candidate,
+                        sdpMid: e.candidate.sdpMid,
+                        sdpMLineIndex: e.candidate.sdpMLineIndex
+                    })
+                });
+            }
+        };
+        pc.ontrack = e => {
+            const remoteAudio = document.getElementById('remoteAudio');
+            remoteAudio.srcObject = e.streams[0];
+            remoteAudio.play().catch(err => log('Remote autoplay blocked: ' + err));
+            log('Remote track received from ' + peer);
+        };
+
+        try {
+            localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            const localAudio = document.getElementById('localAudio');
+            localAudio.srcObject = localStream;
+            localAudio.play().catch(err => log('Local autoplay blocked: ' + err));
+
+            localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+            await pc.setRemoteDescription({ type: 'offer', sdp: o.sdp });
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+
+            stompClient.publish({
+                destination: '/app/webrtc/answer/' + roomId,
+                headers: { 'reply-to': '/user/queue/reply' },
+                body: JSON.stringify({ from: username, to: peer, sdp: answer.sdp })
+            });
+            log('Answer sent to ' + peer);
+        } catch (err) {
+            log('Error handling offer: ' + err);
+        }
+    }
+
+    function onAnswer(a) {
+        if (pc) {
+            pc.setRemoteDescription({ type: 'answer', sdp: a.sdp });
+            log('Answer received from ' + a.from);
+        }
+    }
+
+    function onIce(i) {
+        if (pc) {
+            pc.addIceCandidate(new RTCIceCandidate(i));
+            log('ICE candidate added from ' + i.from);
+        }
+    }
+</script>
+</body>
+</html>

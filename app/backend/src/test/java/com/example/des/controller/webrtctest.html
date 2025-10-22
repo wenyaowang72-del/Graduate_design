@@ -1,0 +1,28 @@
+<!-- auto_create_room.html -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <title>WebRTC Test: Auto-Create Room</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        #roomInfo { font-size: 1.2em; margin-bottom: 10px; }
+    </style>
+</head>
+<body>
+<h1>Auto-Create Room</h1>
+<div id="roomInfo">Creating room...</div>
+
+<script>
+    // Create room on load
+    fetch('http://localhost:8080/room', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stateActionDuration:30, argumentPhaseDuration:60, electionPhaseDuration:90, numberOfRounds:5 })
+    })
+        .then(res => res.text())
+        .then(id => document.getElementById('roomInfo').innerText = 'Room ID: ' + id)
+        .catch(() => document.getElementById('roomInfo').innerText = 'Failed to create room');
+</script>
+</body>
+</html>

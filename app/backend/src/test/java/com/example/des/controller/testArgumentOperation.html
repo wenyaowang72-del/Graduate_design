@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Game Controller Auto Test Page</title>
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1.5.1/dist/sockjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@6.1.2/bundles/stomp.umd.min.js"></script>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .section { border: 1px solid #ccc; padding: 10px; margin-bottom: 15px; }
+        .section h2 { margin-top: 0; }
+        textarea { width: 100%; height: 80px; }
+        input, button { margin: 5px 0; }
+        .response { color: blue; margin-top: 5px; }
+        #allMessages { border: 1px solid #ddd; padding: 10px; height: 200px; overflow-y: scroll; }
+    </style>
+</head>
+<body>
+<h1>Game Controller Auto Test Page</h1>
+<!-- 用于显示自动创建房间和加入房间状态 -->
+<div class="section">
+    <h2>Setup Status</h2>
+    <div id="setupStatus">未初始化</div>
+</div>
+
+<!-- 1. Set Arguments -->
+<div class="section">
+    <h2>1. Set Arguments</h2>
+    <p>Action Description: <input type="text" id="setActionDescription" value="Test Action"></p>
+    <p>Arguments (JSON Array):</p>
+    <textarea id="setArgumentsJson">
+[
+  {"valid": true, "description": "Argument 1", "support": true, "senderRole": "Russia", "senderPlayer": "A"},
+  {"valid": false, "description": "Argument 2", "support": false, "senderRole": "Russia", "senderPlayer": "A"}
+]
+    </textarea>
+    <br>
+    <button onclick="sendSetArguments()">Send SetArguments</button>
+    <div id="setArgumentsResponse" class="response"></div>
+</div>
+
+<!-- 2. Get Arguments (HTTP) -->
+<div class="section">
+    <h2>2. Get Arguments (HTTP)</h2>
+    <button onclick="sendGetArguments()">Send GetArguments</button>
+    <div id="getArgumentsResponse" class="response"></div>
+</div>
+
+<!-- 3. Update Arguments Status -->
+<div class="section">
+    <h2>3. Update Argument (单个 JSON 对象)</h2>
+    <p>请输入需要更新的 Argument 的 JSON 对象（例如：{"valid": true, "description": "Argument 1", "support": true, "senderRole": "Russia"}）：</p>
+    <textarea id="updateArgumentsJson">
+{"valid": true, "description": "Argument 1", "support": true, "senderRole": "Russia"}
+    </textarea>
+    <br>
+    <button onclick="sendUpdateArguments()">Send UpdateArgument</button>
+    <div id="updateArgumentsResponse" class="response"></div>
+</div>
+
+
+<!-- 4. Calculate Score (HTTP) -->
+<div class="section">
+    <h2>4. Calculate Score (HTTP)</h2>
+    <button onclick="sendCalculateScore()">Send CalculateScore</button>
+    <div id="calculateScoreResponse" class="response"></div>
+</div>
+
+<!-- 显示所有后端回复的消息 -->
+<div class="section">
+    <h2>All Reply Messages</h2>
+    <div id="allMessages"></div>
+</div>
+
+<script>
+    let stompClient;
+    let currentRoomId = null;
+    const defaultRoleName = "Russia"; // 默认角色
+
+    // 建立 WebSocket 连接（用于 set/update 接口及自动加入房间）
+    function connectWs(callback) {
+        const socket = new SockJS("http://localhost:8080/ws");
+        stompClient = new StompJs.Client({
+            webSocketFactory: () => socket,
+            debug: (str) => console.log(str),
+            reconnectDelay: 5000,
+            onConnect: () => {
+                console.log("Connected to WebSocket");
+                if (callback) callback();
+            }
+        });
+        stompClient.activate();
+    }
+
+    // 通过 HTTP 请求创建房间
+    function createRoomHttp() {
+        const setup = {
+            stateActionDuration: 30,
+            argumentPhaseDuration: 60,
+            electionPhaseDuration: 90,
+            numberOfRounds: 5
+        };
+        fetch("http://localhost:8080/room", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(setup)
+        })
+            .then(response => response.text())
+            .then(roomId => {
+                currentRoomId = roomId;
+                document.getElementById("setupStatus").innerText = "Room created: " + currentRoomId;
+                console.log("Room created, roomId:", currentRoomId);
+                subscribeToRoomTopic();
+                autoJoinRoom();
+            })
+            .catch(err => {
+                console.error("Failed to create room", err);
+                document.getElementById("setupStatus").innerText = "Room creation failed";
+            });
+    }
+
+    // 订阅房间的回复地址
+    function subscribeToRoomTopic() {
+        const destination = `/topic/room/${currentRoomId}`;
+        stompClient.subscribe(destination, (message) => {
+            handleReply(null, message.body);
+        });
+        console.log("Subscribed to " + destination);
+    }
+
+    // 自动加入房间
+    function autoJoinRoom() {
+        if (!currentRoomId) return;
+        const joinPayload = {
+            playerId: "p1",
+            username: defaultRoleName,
+            roomId: currentRoomId,
+            isLeader: false,
+            roleName: defaultRoleName
+        };
+        stompClient.publish({
+            destination: `/app/join/${currentRoomId}`,
+            headers: { "reply-to": `/topic/room/${currentRoomId}` },
+            body: JSON.stringify(joinPayload)
+        });
+        console.log("JoinRoom message sent");
+        document.getElementById("setupStatus").innerText += "\nJoined as " + defaultRoleName;
+    }
+
+    // 将接收到的消息追加显示到 allMessages 区域
+    function displayAllMessage(msg) {
+        const allMsgDiv = document.getElementById("allMessages");
+        const p = document.createElement("p");
+        p.textContent = msg;
+        allMsgDiv.appendChild(p);
+    }
+
+    // 统一处理回复消息，如果 targetId 为 null 则只追加到 allMessages
+    function handleReply(targetId, message) {
+        if (targetId) {
+            document.getElementById(targetId).innerText = message;
+        }
+        displayAllMessage(message);
+    }
+
+    // 接口调用：Set Arguments（通过 WebSocket）
+    function sendSetArguments() {
+        if (!currentRoomId) {
+            alert("Room not ready yet!");
+            return;
+        }
+        // 从输入中获取 JSON 数据，确保格式符合 ArgumentDto 的定义
+        let argText = document.getElementById("setArgumentsJson").value;
+        let argumentObj;
+        try {
+            argumentObj = JSON.parse(argText);
+        } catch (e) {
+            alert("Invalid JSON for argument");
+            return;
+        }
+        const destination = `/app/addArgument/${currentRoomId}`;
+        stompClient.publish({
+            destination: destination,
+            headers: { "reply-to": `/topic/room/${currentRoomId}` },
+            body: JSON.stringify(argumentObj)
+        });
+        console.log("SetArguments message sent");
+    }
+
+    // 接口调用：Get Arguments (通过 HTTP GET)
+    function sendGetArguments() {
+        if (!currentRoomId) {
+            alert("Room not ready yet!");
+            return;
+        }
+        const url = `http://localhost:8080/argument/${currentRoomId}/current`;
+        fetch(url, {
+            method: "GET"
+        })
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error(`HTTP error: ${response.status}`);
+                }
+                return response.json();
+            })
+            .then(data => {
+                const responseStr = JSON.stringify(data, null, 2);
+                document.getElementById("getArgumentsResponse").innerText = responseStr;
+                displayAllMessage(responseStr);
+            })
+            .catch(error => {
+                console.error("Failed to get arguments:", error);
+                document.getElementById("getArgumentsResponse").innerText = error.message;
+                displayAllMessage(error.message);
+            });
+    }
+
+    // 接口调用：Update Arguments Status（通过 WebSocket）
+    function sendUpdateArguments() {
+        if (!currentRoomId) {
+            alert("Room not ready yet!");
+            return;
+        }
+        let argText = document.getElementById("updateArgumentsJson").value;
+        let argumentObj;
+        try {
+            argumentObj = JSON.parse(argText);
+        } catch(e) {
+            alert("Invalid JSON for update argument");
+            return;
+        }
+        const payload = argumentObj;
+        const destination = `/app/setValid/${currentRoomId}`;
+        stompClient.publish({
+            destination: destination,
+            headers: { "reply-to": `/topic/room/${currentRoomId}` },
+            body: JSON.stringify(payload)
+        });
+        console.log("UpdateArguments message sent");
+    }
+
+
+    // 接口调用：Calculate Score (通过 HTTP POST)
+    function sendCalculateScore() {
+        if (!currentRoomId) {
+            alert("Room not ready yet!");
+            return;
+        }
+        const destination = `/app/calculateScore/${currentRoomId}`;
+        const replyDestination = `/topic/room/${currentRoomId}`;
+
+        // 使用 defaultRoleName 作为 payload 的一部分
+        const payload = {
+            roleName: defaultRoleName
+        };
+
+        stompClient.publish({
+            destination: destination,
+            headers: { "reply-to": replyDestination },
+            body: JSON.stringify(payload)
+        });
+        console.log("CalculateScore message sent");
+    }
+
+
+
+    // 页面加载后，先建立 WebSocket 连接，再通过 HTTP 请求创建房间并自动加入
+    window.onload = function() {
+        connectWs(() => {
+            createRoomHttp();
+        });
+    };
+</script>
+</body>
+</html>

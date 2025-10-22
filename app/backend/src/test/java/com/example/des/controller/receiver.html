@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chat Player 1</title>
+  <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1.5.1/dist/sockjs.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@6.1.2/bundles/stomp.umd.min.js"></script>
+</head>
+<body>
+<h2>Player 2 - WebSocket Chat</h2>
+
+<p>Room ID: <input type="text" id="roomId" value="123"></p>
+<p>Channel ID: <input type="text" id="channelId" value="teamA_teamB"></p>
+<p>Player Name: <input type="text" id="playerName" value="player2"></p>
+<p>Message: <input type="text" id="messageContent"></p>
+<button onclick="sendMessage()">Send Message</button>
+<button onclick="getChatHistory()">Get All History</button>
+
+<h3>Chat Messages</h3>
+<ul id="messages"></ul>
+
+<script>
+  let stompClient;
+
+  function connect() {
+    const roomId = document.getElementById("roomId").value;
+    const channelId = document.getElementById("channelId").value;
+
+    const socket = new SockJS("http://localhost:8080/ws");
+    stompClient = new StompJs.Client({
+      webSocketFactory: () => socket,
+      debug: (str) => console.log(str),
+      reconnectDelay: 5000
+    });
+
+    stompClient.onConnect = () => {
+      console.log("Connected to WebSocket");
+
+      // Subscribe to receive chat messages (including history responses)
+      stompClient.subscribe(`/topic/chat/${roomId}/${channelId}`, (message) => {
+        const msg = JSON.parse(message.body);
+
+        if (msg.type === "history") {
+          displayHistory(msg.body); // Process chat history
+        } else if (msg.type === "message") {
+          displayMessage(`${msg.sender}: ${msg.content}`);
+        }
+      });
+
+      console.log(`Subscribed to /topic/chat/${roomId}/${channelId}`);
+    };
+
+    stompClient.activate();
+  }
+
+  function sendMessage() {
+    const roomId = document.getElementById("roomId").value;
+    const channelId = document.getElementById("channelId").value;
+    const sender = document.getElementById("playerName").value;
+    const content = document.getElementById("messageContent").value;
+
+    if (stompClient && stompClient.connected) {
+      stompClient.publish({
+        destination: `/app/chat/${roomId}/${channelId}`,
+        headers: { "reply-to": `/topic/chat/${roomId}/${channelId}` },
+        body: JSON.stringify({
+          type: "message",
+          sender: sender,
+          content: content
+        })
+      });
+
+      console.log("Message Sent!");
+    } else {
+      console.log("WebSocket is not connected.");
+    }
+  }
+
+  function getChatHistory() {
+    const roomId = document.getElementById("roomId").value;
+    const channelId = document.getElementById("channelId").value;
+    const sender = document.getElementById("playerName").value;
+
+    if (stompClient && stompClient.connected) {
+      stompClient.publish({
+        destination: `/app/chat/${roomId}/${channelId}`,
+        headers: { "reply-to": `/topic/chat/${roomId}/${channelId}` },
+        body: JSON.stringify({
+          type: "history",
+          sender: sender,
+          content: "" // No content required for history requests
+        })
+      });
+
+      console.log("Chat history request sent.");
+    } else {
+      console.log("WebSocket is not connected.");
+    }
+  }
+
+  function displayHistory(history) {
+    document.getElementById("messages").innerHTML = ""; // Clear existing messages
+
+    history.forEach(msg => {
+      displayMessage(`${msg.sender}: ${msg.content}`);
+    });
+  }
+
+  function displayMessage(message) {
+    const li = document.createElement("li");
+    li.textContent = message;
+    document.getElementById("messages").appendChild(li);
+  }
+
+  connect();
+</script>
+</body>
+</html>

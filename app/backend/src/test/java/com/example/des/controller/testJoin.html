@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Join Game</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sockjs-client/1.5.1/sockjs.min.js"></script>
+</head>
+<body>
+<h1>Join Game</h1>
+<input type="text" id="username" placeholder="Enter your name">
+<input type="text" id="roomId" placeholder="Enter room ID">
+<button id="joinBtn">Join Game</button>
+
+<h2>Private Response</h2>
+<pre id="private response"></pre>
+
+<h2>Public Response</h2>
+<pre id="public response"></pre>
+
+<script>
+    const socket = new SockJS('http://localhost:8080/ws');
+    const stompClient = Stomp.over(socket);
+
+    stompClient.connect({}, function (frame) {
+        console.log('Connected: ' + frame);
+
+        document.getElementById('joinBtn').onclick = function() {
+            const username = document.getElementById('username').value;
+            const roomId = document.getElementById('roomId').value;
+
+            // 设置 reply-to 头
+            const headers = {
+                'reply-to': '/topic/replies' // 这里的值可以根据你的需求进行调整
+            };
+
+            stompClient.send(`/app/join/${roomId}`, headers, JSON.stringify({ username: username }));
+        };
+
+        // 订阅 reply-to 主题以接收消息
+        stompClient.subscribe('/topic/replies', function (message) {
+            // 解析消息体为 JSON 对象
+            const response = JSON.parse(message.body);
+            const responseDiv = document.getElementById('private response');
+
+            // 根据 status 字段进行判断
+            if (response.status === 200) {
+                // 处理成功的情况
+                responseDiv.innerHTML += `<p>Success: ${response.message}</p>`;
+                let receivedRoomId = response.body
+                stompClient.subscribe("/topic/room/" + receivedRoomId, function (message) {
+                    const response = JSON.parse(message.body);
+                    const responseDivPub = document.getElementById('public response');
+                    responseDivPub.innerText += `<p>Success: ${response.status} ${response.message}</p>`;
+
+                    console.log("Received message:", response);
+                });
+            } else if (response.status === 400) {
+                // 处理客户端错误的情况
+                responseDiv.innerHTML += `<p>Error: ${response.message}</p>`;
+            } else if (response.status === 404) {
+                // 处理未找到的情况
+                responseDiv.innerHTML += `<p>Not Found: ${response.message}</p>`;
+            } else {
+                // 处理其他情况
+                responseDiv.innerHTML += `<p>Response: ${response.message}</p>`;
+            }
+        });
+    });
+</script>
+</body>
+</html>
+

@@ -1,0 +1,41 @@
+# Application name
+spring:
+  application:
+    name: demo
+  datasource:
+    url: jdbc:postgresql://dpg-crilej68ii6s73f5j54g-a.singapore-postgres.render.com/team_bugmaker_jz5o
+    username: team_bugmaker_jz5o
+    password: puVH0cuVezcrQPaZhnYXsnpIRw2knk09
+    driver-class-name: org.postgresql.Driver
+
+  # JPA (optional, in case you want to use JPA in the future)
+  jpa:
+    hibernate:
+      ddl-auto: none
+    show-sql: true
+
+  # SpringDataRedis
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 6379
+      database: 0
+      lettuce:
+        pool:
+          max-active: 8
+          max-idle: 8
+          min-idle: 0
+          max-wait: 100ms
+      password: 123
+
+server:
+  port: 8080
+
+#logging:
+#  level:
+#    root: debug
+
+custom:
+  timer-thread-pool:
+    core-size: 4
+

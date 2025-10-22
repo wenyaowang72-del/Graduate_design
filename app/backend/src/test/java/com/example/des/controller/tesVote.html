@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test POST and PUT Requests</title>
+</head>
+<body>
+
+<h1>Test POST and PUT Requests</h1>
+
+<!-- 创建房间按钮 -->
+<button id="createRoomButton">Create Room</button>
+
+<!-- 设置谈判目标按钮 -->
+<button id="setNegotiationTargetButton" disabled>Set Negotiation Target</button>
+
+<div id="response"></div>
+
+<script>
+    let roomId = null;  // 用于存储创建房间时返回的 roomId
+
+    // 创建房间按钮的点击事件
+    document.getElementById('createRoomButton').addEventListener('click', function() {
+        // 定义请求体
+        const requestBody = {
+            stateActionDuration: 10,
+            argumentPhaseDuration: 15,
+            electionPhaseDuration: 20,
+            numberOfRounds: 5
+        };
+
+        // 发送 POST 请求，创建房间
+        fetch('http://localhost:8080/room', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(requestBody)
+        })
+            .then(response => response.text())  // 解析 JSON 响应
+            .then(data => {
+                // 获取返回的 roomId
+                roomId = data;
+
+                // 显示 roomId 并启用设置谈判目标按钮
+                document.getElementById('response').textContent = 'Room Created. Room ID: ' + roomId;
+                document.getElementById('setNegotiationTargetButton').disabled = false;  // 启用按钮
+            })
+            .catch(error => {
+                // 处理错误
+                document.getElementById('response').textContent = 'Error: ' + error;
+            });
+    });
+
+    // 设置谈判目标按钮的点击事件
+    document.getElementById('setNegotiationTargetButton').addEventListener('click', function() {
+        if (!roomId) {
+            alert("Please create a room first!");
+            return;
+        }
+
+        const negotiationTarget = "Current Political Establishment";  // 固定的谈判目标
+
+        // 发送 PUT 请求，设置谈判目标
+        fetch(`http://localhost:8080/vote/negotiationTarget/${roomId}/${negotiationTarget}`, {
+            method: 'PUT',
+            headers: {
+                'Content-Type': 'application/json'
+            }
+        })
+            .then(response => {
+                // 检查 PUT 请求的响应状态
+                if (response.ok) {
+                    document.getElementById('response').textContent += "\nNegotiation Target Set Successfully!";
+                } else {
+                    document.getElementById('response').textContent += "\nFailed to Set Negotiation Target.";
+                }
+            })
+            .catch(error => {
+                // 处理错误
+                document.getElementById('response').textContent = 'Error: ' + error;
+            });
+    });
+</script>
+
+</body>
+</html>

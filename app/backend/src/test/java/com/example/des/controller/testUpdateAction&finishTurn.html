@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Test Action API</title>
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1.5.1/dist/sockjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@6.1.2/bundles/stomp.umd.min.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .section {
+            margin-bottom: 20px;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            background-color: #f9f9f9;
+        }
+        button {
+            padding: 8px 15px;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+        button:hover {
+            background-color: #45a049;
+        }
+        input, select {
+            margin: 5px 0;
+            padding: 5px;
+            width: 100%;
+        }
+        h3 {
+            color: #333;
+            border-bottom: 1px solid #eee;
+            padding-bottom: 5px;
+        }
+        #responseMessages {
+            max-height: 300px;
+            overflow-y: auto;
+            border: 1px solid #eee;
+            padding: 10px;
+            margin-top: 10px;
+            background-color: #f9f9f9;
+        }
+        .response-item {
+            padding: 5px;
+            margin-bottom: 5px;
+            border-bottom: 1px dashed #ddd;
+        }
+        .success {
+            color: green;
+        }
+        .error {
+            color: red;
+        }
+        #connectionStatus {
+            padding: 5px 10px;
+            border-radius: 4px;
+            font-weight: bold;
+        }
+        .connected {
+            background-color: #dff0d8;
+            color: #3c763d;
+        }
+        .disconnected {
+            background-color: #f2dede;
+            color: #a94442;
+        }
+        .connecting {
+            background-color: #fcf8e3;
+            color: #8a6d3b;
+        }
+    </style>
+</head>
+<body>
+<h2>Game Action API Tester</h2>
+
+<div class="section">
+    <h3>Connection Settings</h3>
+    <p>Room ID: <input type="text" id="roomId" value="MTIxNDkzNTIwMzg3"></p>
+    <p>Current Role: <input type="text" id="role" value="Russia"></p>
+    <button onclick="connect()">Connect WebSocket</button>
+    <div id="connectionStatus" class="disconnected">Not connected</div>
+</div>
+
+<div class="section">
+    <h3>Add Action</h3>
+    <p>Description: <input type="text" id="description" value="Attack with sword"></p>
+    <p>Sender Role: <input type="text" id="senderRole" value="Russia"></p>
+    <p>Sender User: <input type="text" id="senderUser" value="player1"></p>
+    <button onclick="addAction()">Add Action</button>
+</div>
+
+<div class="section">
+    <h3>Arguments</h3>
+    <p>Sender Role: <input type="text" id="argumentSenderRole" value="The Dutch Coalition Government"></p>
+    <p>Argument: <input type="text" id="argumentDesc" value="This is a strategic move"></p>
+    <p>Is Pro:
+        <select id="isPro">
+            <option value="true" selected>Pro (Valid)</option>
+            <option value="false">Con (Invalid)</option>
+        </select>
+    </p>
+    <button onclick="addArgument()">Add Argument</button>
+</div>
+
+<div class="section">
+    <h3>Finish Turn</h3>
+    <button onclick="finishTurn()">Finish Turn</button>
+</div>
+
+<div class="section">
+    <h3>Check Current State</h3>
+    <button onclick="getCurrentAction()">Get Current Action</button>
+    <div id="currentStatus"></div>
+</div>
+
+<div class="section">
+    <h3>Game Flow Test</h3>
+    <button onclick="runFullTest()">Run Full Test Sequence</button>
+    <p>This will run a complete sequence: Add Action → Add Argument → Finish Turn</p>
+</div>
+
+<h3>Response Log</h3>
+<div id="responseMessages"></div>
+
+<script>
+    let stompClient;
+    const userQueuePrefix = "/user/queue/";
+    const replyDestination = userQueuePrefix + "reply";
+
+    // 修复connect函数 - 确保这个函数正确定义
+    function connect() {
+        const connectionStatus = document.getElementById("connectionStatus");
+        connectionStatus.textContent = "Connecting...";
+        connectionStatus.className = "connecting";
+
+        const socket = new SockJS("http://localhost:8080/ws");
+        stompClient = new StompJs.Client({
+            webSocketFactory: () => socket,
+            debug: (str) => console.log(str),
+            reconnectDelay: 5000
+        });
+
+        stompClient.onConnect = () => {
+            connectionStatus.textContent = "Connected!";
+            connectionStatus.className = "connected";
+
+            // Subscribe to reply destination
+            stompClient.subscribe(replyDestination, (message) => {
+                const msg = JSON.parse(message.body);
+                displayResponse(msg, "reply");
+            });
+
+            // Subscribe to room topic for broadcasts
+            const roomId = document.getElementById("roomId").value;
+            stompClient.subscribe(`/topic/room/${roomId}`, (message) => {
+                const msg = JSON.parse(message.body);
+                displayResponse(msg, "broadcast");
+            });
+
+            console.log(`Subscribed to ${replyDestination} and room topic`);
+            logToConsole("Connected to WebSocket and subscribed to room topic");
+        };
+
+        stompClient.onStompError = (frame) => {
+            connectionStatus.textContent = "Error: " + frame.headers.message;
+            connectionStatus.className = "disconnected";
+            console.error('Broker reported error: ' + frame.headers.message);
+            console.error('Additional details: ' + frame.body);
+            logToConsole("WebSocket error: " + frame.headers.message);
+        };
+
+        stompClient.activate();
+    }
+
+    function addAction() {
+        const roomId = document.getElementById("roomId").value;
+        const description = document.getElementById("description").value;
+        const senderRole = document.getElementById("senderRole").value;
+        const senderUser = document.getElementById("senderUser").value;
+
+        if (!checkConnection()) return;
+
+        const message = {
+            actionDescription: description,
+            senderRole: senderRole,
+            senderUser: senderUser,
+            success: true // 这是个默认值，后端会在计算分数后更新它
+        };
+
+        stompClient.publish({
+            destination: `/app/updateAction/${roomId}`,
+            headers: { "reply-to": replyDestination },
+            body: JSON.stringify(message)
+        });
+
+        logToConsole("Action request sent: " + JSON.stringify(message));
+    }
+
+    function addArgument() {
+        const roomId = document.getElementById("roomId").value;
+        const senderRole = document.getElementById("argumentSenderRole").value;
+        const description = document.getElementById("argumentDesc").value;
+        const isPro = document.getElementById("isPro").value === "true";
+
+        if (!checkConnection()) return;
+
+        const message = {
+            senderRole: senderRole,
+            description: description,
+            valid: isPro,
+            support: true
+        };
+
+        stompClient.publish({
+            destination: `/app/addArgument/${roomId}`,
+            headers: { "reply-to": replyDestination },
+            body: JSON.stringify(message)
+        });
+
+        logToConsole("Argument request sent: " + JSON.stringify(message));
+    }
+
+    function finishTurn() {
+        const roomId = document.getElementById("roomId").value;
+        const role = document.getElementById("role").value;
+
+        if (!checkConnection()) return;
+
+        stompClient.publish({
+            destination: `/app/finishTurn/${roomId}/${role}`,
+            headers: { "reply-to": replyDestination },
+            body: ""
+        });
+
+        logToConsole("Finish turn request sent for role: " + role);
+    }
+
+    function getCurrentAction() {
+        const roomId = document.getElementById("roomId").value;
+
+        // 使用AJAX调用REST端点
+        fetch(`http://localhost:8080/action/${roomId}/current`)
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error(`HTTP error! Status: ${response.status}`);
+                }
+                return response.json();
+            })
+            .then(data => {
+                displayRESTResponse(data, "getCurrentAction");
+                // 显示当前状态
+                document.getElementById("currentStatus").innerHTML = `
+                    <div style="margin-top: 10px; padding: 10px; background-color: #e7f3fe; border-left: 6px solid #2196F3;">
+                        <p><strong>Action:</strong> ${data.actionDescription || 'None'}</p>
+                        <p><strong>Turn Status:</strong> ${getTurnStatusName(data.turnStatus)}</p>
+                        <p><strong>Arguments:</strong> ${data.arguments ? data.arguments.length : 0}</p>
+                    </div>
+                `;
+            })
+            .catch(error => {
+                displayRESTError(error, "getCurrentAction");
+                document.getElementById("currentStatus").innerHTML = `
+                    <div style="margin-top: 10px; padding: 10px; background-color: #ffdddd; border-left: 6px solid #f44336;">
+                        <p><strong>Error:</strong> ${error.message}</p>
+                    </div>
+                `;
+            });
+
+        logToConsole("Current action request sent");
+    }
+
+    function getTurnStatusName(status) {
+        switch(status) {
+            case 0: return "ACTION_FORMATION";
+            case 1: return "FREE_ARGUMENTS";
+            case 2: return "CALCULATING_SCORE";
+            default: return "Unknown";
+        }
+    }
+
+    function runFullTest() {
+        const roomId = document.getElementById("roomId").value;
+        const role = document.getElementById("role").value;
+
+        logToConsole("Starting full test sequence...");
+
+        // 先添加Action
+        addAction();
+
+        // 等待2秒后添加Argument
+        setTimeout(() => {
+            logToConsole("Adding argument...");
+            addArgument();
+
+            // 再等待2秒后完成Turn
+            setTimeout(() => {
+                logToConsole("Finishing turn...");
+                finishTurn();
+
+                // 最后获取当前状态
+                setTimeout(() => {
+                    logToConsole("Checking current status...");
+                    getCurrentAction();
+                }, 1000);
+            }, 2000);
+        }, 2000);
+    }
+
+    function checkConnection() {
+        if (stompClient && stompClient.connected) {
+            return true;
+        } else {
+            alert("WebSocket not connected. Please connect first.");
+            return false;
+        }
+    }
+
+    function displayResponse(msg, source) {
+        const container = document.getElementById("responseMessages");
+        const item = document.createElement("div");
+        item.className = "response-item";
+
+        const timestamp = new Date().toLocaleTimeString();
+        const header = document.createElement("strong");
+        header.textContent = `[${timestamp}] ${source.toUpperCase()}: ${msg.action || msg.type} `;
+        item.appendChild(header);
+
+        const content = document.createElement("pre");
+        content.textContent = JSON.stringify(msg, null, 2);
+
+        // Color based on response code
+        if (msg.code && msg.code >= 200 && msg.code < 300) {
+            item.classList.add("success");
+        } else if (msg.code && msg.code >= 400) {
+            item.classList.add("error");
+        }
+
+        item.appendChild(content);
+        container.prepend(item);
+    }
+
+    function displayRESTResponse(data, action) {
+        const container = document.getElementById("responseMessages");
+        const item = document.createElement("div");
+        item.className = "response-item success";
+
+        const timestamp = new Date().toLocaleTimeString();
+        const header = document.createElement("strong");
+        header.textContent = `[${timestamp}] REST: ${action} `;
+        item.appendChild(header);
+
+        const content = document.createElement("pre");
+        content.textContent = JSON.stringify(data, null, 2);
+
+        item.appendChild(content);
+        container.prepend(item);
+    }
+
+    function displayRESTError(error, action) {
+        const container = document.getElementById("responseMessages");
+        const item = document.createElement("div");
+        item.className = "response-item error";
+
+        const timestamp = new Date().toLocaleTimeString();
+        const header = document.createElement("strong");
+        header.textContent = `[${timestamp}] REST ERROR: ${action} `;
+        item.appendChild(header);
+
+        const content = document.createElement("pre");
+        content.textContent = error.toString();
+
+        item.appendChild(content);
+        container.prepend(item);
+    }
+
+    function logToConsole(message) {
+        console.log(message);
+        const container = document.getElementById("responseMessages");
+        const item = document.createElement("div");
+        item.className = "response-item";
+        item.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+        container.prepend(item);
+    }
+
+    // 页面加载完成后自动连接
+    window.onload = function() {
+        // 取消注释下面这行可以实现自动连接
+        // connect();
+    };
+</script>
+</body>
+</html>

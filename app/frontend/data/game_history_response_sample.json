@@ -1,0 +1,75 @@
+{
+    "roundHistory": [
+        {
+            "roundNumber": 1,
+            "turnHistory": [
+                {
+                    "roleName": "Hofstad Network",
+                    "action": {
+                        "actionDescription": "testtesttesttest",
+                        "diceList": [
+                            6,
+                            4
+                        ],
+                        "scored": true,
+                        "totalScore": 11,
+                        "arguments": [
+                            {
+                                "round": 1,
+                                "role": "Hofstad Network",
+                                "description": "yesyesyseesare",
+                                "senderRole": "Hofstad Network",
+                                "senderUser": "LL",
+                                "valid": true,
+                                "support": true
+                            },
+                            {
+                                "round": 1,
+                                "role": "Hofstad Network",
+                                "description": "faefwfsafew",
+                                "senderRole": "The Dutch Coalition Government",
+                                "senderUser": "AA",
+                                "valid": false,
+                                "support": false
+                            },
+                            {
+                                "round": 1,
+                                "role": "Hofstad Network",
+                                "description": "safewfscdscw",
+                                "senderRole": "Hofstad Network",
+                                "senderUser": "LL",
+                                "valid": false,
+                                "support": true
+                            }
+                        ],
+                        "success": true
+                    }
+                },
+                {
+                    "roleName": "Dutch Government",
+                    "action": {
+                        "actionDescription": "hewfjslafew",
+                        "diceList": [
+                            5,
+                            5
+                        ],
+                        "scored": true,
+                        "totalScore": 10,
+                        "arguments": [
+                            {
+                                "round": 1,
+                                "role": "Dutch Government",
+                                "description": "ewqfxwexxa",
+                                "senderRole": "The Dutch Coalition Government",
+                                "senderUser": "AA",
+                                "valid": false,
+                                "support": true
+                            }
+                        ],
+                        "success": true
+                    }
+                }
+            ]
+        }
+    ]
+}

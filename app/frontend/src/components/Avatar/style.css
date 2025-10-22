@@ -1,0 +1,50 @@
+.avatar {
+  align-items: center;
+  background-color: var(--palette-components-avatar-fill);
+  border-radius: 100px;
+  display: flex;
+  flex-direction: column;
+  height: 84px;
+  justify-content: space-around;
+  padding: 0px 16px;
+  position: relative;
+  width: 84px;
+}
+
+.avatar .icon {
+  flex: 0 0 auto;
+  margin-left: -6px;
+  margin-right: -6px;
+  position: relative;
+}
+
+.avatar .border {
+  background-color: var(--palette-background-paper-elevation-0);
+  border-radius: 100px;
+  height: 16px;
+  left: 68px;
+  position: absolute;
+  top: 68px;
+  width: 16px;
+}
+
+.avatar .badge {
+  align-items: flex-start;
+  background-color: var(--material-colors-red-500);
+  border-radius: 100px;
+  display: flex;
+  gap: 10px;
+  height: 12px;
+  left: 2px;
+  overflow: hidden;
+  position: relative;
+  top: 2px;
+  width: 12px;
+}
+
+.avatar .min-width {
+  border-radius: 100px;
+  height: 8px;
+  position: relative;
+  width: 8px;
+}

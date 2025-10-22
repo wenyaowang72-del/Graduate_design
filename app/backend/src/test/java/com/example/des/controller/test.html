@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebSocket STOMP Test</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sockjs-client/1.5.1/sockjs.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+        }
+        #messages {
+            border: 1px solid #ccc;
+            padding: 10px;
+            height: 200px;
+            overflow-y: scroll;
+        }
+    </style>
+</head>
+<body>
+
+<h1>WebSocket STOMP Test</h1>
+<div>
+    <label for="roomId">Room ID:</label>
+    <input type="text" id="roomId" placeholder="Enter Room ID" />
+</div>
+<div>
+    <label for="message">Message:</label>
+    <input type="text" id="message" placeholder="Enter message" />
+    <button id="send">Send</button>
+</div>
+<div id="messages"></div>
+
+<script>
+    let stompClient = null;
+
+    function connect() {
+        const socket = new SockJS('http://localhost:8080/ws'); // Update with your WebSocket endpoint
+        stompClient = Stomp.over(socket);
+
+        stompClient.connect({}, function (frame) {
+            console.log('Connected: ' + frame);
+            const roomId = document.getElementById('roomId').value;
+
+            // 订阅房间消息
+            stompClient.subscribe('/topic/room/' + roomId, function (message) {
+                displayMessage(message.body);
+            });
+        });
+    }
+
+    function sendMessage() {
+        const roomId = document.getElementById('roomId').value;
+        const message = document.getElementById('message').value;
+        if (stompClient && message) {
+            stompClient.send('/app/room/' + roomId + '/message', {}, message);
+            document.getElementById('message').value = ''; // Clear the input field
+        }
+    }
+
+    function displayMessage(message) {
+        const messagesDiv = document.getElementById('messages');
+        messagesDiv.innerHTML += '<div>' + message + '</div>';
+        messagesDiv.scrollTop = messagesDiv.scrollHeight; // Auto-scroll to the bottom
+    }
+
+    document.getElementById('send').addEventListener('click', sendMessage);
+    document.getElementById('roomId').addEventListener('change', connect);
+</script>
+
+</body>
+</html>
+

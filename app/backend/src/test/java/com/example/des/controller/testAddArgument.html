@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>STOMP Test</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sockjs-client/1.5.0/sockjs.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+</head>
+<body>
+
+<h1>Test STOMP WebSocket</h1>
+<div>
+    <h2>Send Arguments</h2>
+    <form id="argumentForm">
+        <label for="valid">Valid:</label><input type="checkbox" id="valid" name="valid"><br>
+        <label for="description">Description:</label><input type="text" id="description" name="description"><br>
+        <label for="support">Support:</label><input type="checkbox" id="support" name="support"><br>
+        <label for="senderRole">Sender Role:</label><input type="text" id="senderRole" name="senderRole"><br>
+        <label for="senderPlayer">Sender Player:</label><input type="text" id="senderPlayer" name="senderPlayer"><br>
+        <button type="submit">Send</button>
+    </form>
+</div>
+
+<script>
+    let stompClient;
+    const roomId = "NjM5NzY1MDUzNDk="; // replace with actual room ID
+    const replyTo = "/queue/reply"; // The reply destination for the response
+
+    // Connect to the WebSocket server
+    function connect() {
+        const socket = new SockJS('http://localhost:8080/ws'); // Update with your WebSocket endpoint
+        stompClient = Stomp.over(socket);
+        stompClient.connect({}, function (frame) {
+            console.log('Connected: ' + frame);
+        });
+    }
+
+    // Send the message to set arguments
+    function sendMessage() {
+        const argumentDto = {
+            valid: document.getElementById("valid").checked,
+            description: document.getElementById("description").value,
+            support: document.getElementById("support").checked,
+            senderRole: document.getElementById("senderRole").value,
+            senderPlayer: document.getElementById("senderPlayer").value
+        };
+
+        const headers = {
+            'reply-to': replyTo // 这里的值可以根据你的需求进行调整
+        };
+
+        if (stompClient) {
+            stompClient.send(
+                `/app/addArguments/${roomId}`,  // The STOMP destination
+                headers,
+                JSON.stringify(argumentDto)  // The message payload
+            );
+        }
+    }
+
+    // Listen for the response
+    function listenForResponse() {
+        stompClient.subscribe(replyTo, function (messageOutput) {
+            const message = JSON.parse(messageOutput.body);
+            console.log("Received response: ", message);
+            if (message.code === 200) {
+                alert("Arguments added successfully.");
+            } else {
+                alert("Error: " + message.message);
+            }
+        });
+    }
+
+    // Bind the form submit event to send the message
+    document.getElementById("argumentForm").addEventListener("submit", function (e) {
+        e.preventDefault();
+        sendMessage();
+    });
+
+    // Connect and start listening for responses
+    connect();
+    listenForResponse();
+
+    const gameSetting = {
+        // 这里是 setup 对象的属性，可以根据后端要求的 GameSettingDto 格式进行修改
+        setting1: "value1",
+        setting2: "value2"
+    };
+
+    fetch('/create', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json' // 指定请求体类型为 JSON
+        },
+        body: JSON.stringify(gameSetting) // 将 GameSettingDto 对象转换为 JSON 字符串
+    })
+        .then(response => response.json()) // 解析 JSON 响应
+        .then(data => {
+            console.log('Room created successfully, Room ID:', data);
+        })
+        .catch(error => {
+            console.error('Error creating room:', error);
+        });
+</script>
+
+</body>
+</html>

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>STOMP Test - Join Room</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sockjs-client/1.5.0/sockjs.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+</head>
+<body>
+<h1>STOMP Test - Room Creation and Join</h1>
+
+<div>
+    <h2>Create Room</h2>
+    <label for="stateActionDuration">State Action Duration:</label>
+    <input type="number" id="stateActionDuration" value="30"><br>
+
+    <label for="argumentPhaseDuration">Argument Phase Duration:</label>
+    <input type="number" id="argumentPhaseDuration" value="60"><br>
+
+    <label for="electionPhaseDuration">Election Phase Duration:</label>
+    <input type="number" id="electionPhaseDuration" value="90"><br>
+
+    <label for="numberOfRounds">Number of Rounds:</label>
+    <input type="number" id="numberOfRounds" value="5"><br>
+
+    <button onclick="createRoom()">Create Room</button>
+</div>
+
+<div>
+    <h2>Join Room</h2>
+    <label for="playerId">Player ID:</label>
+    <input type="text" id="playerId" placeholder="Enter Player ID"><br>
+
+    <label for="name">Name:</label>
+    <input type="text" id="name" placeholder="Enter Player Name"><br>
+
+    <label for="roleName">Role Name:</label>
+    <input type="text" id="roleName" placeholder="Enter Role Name"><br>
+
+    <label for="isLeader">Is Leader:</label>
+    <input type="checkbox" id="isLeader"><br>
+
+    <button onclick="joinRoom()">Join Room</button>
+</div>
+
+<h2>Response</h2>
+<pre id="response"></pre>
+
+<script>
+    let stompClient;
+    let currentRoomId;  // Variable to store room ID
+
+    function connect() {
+        const socket = new SockJS('http://localhost:8080/ws'); // Update with your WebSocket endpoint
+        stompClient = Stomp.over(socket);
+
+        stompClient.connect({}, function (frame) {
+            console.log('Connected: ' + frame);
+
+            // Subscribe to a generic topic for room creation (adjust the topic as needed)
+            stompClient.subscribe('/topic/room/123', function (message) {
+                const response = JSON.parse(message.body);
+                currentRoomId = response.body;  // Store the room ID returned by the server
+                document.getElementById('response').innerText = "Room created with ID: " + currentRoomId;
+                document.getElementById('response').innerText = message.body;
+            });
+        });
+    }
+
+    function createRoom() {
+        const setup = {
+            "stateActionDuration": parseInt(document.getElementById('stateActionDuration').value),
+            "argumentPhaseDuration": parseInt(document.getElementById('argumentPhaseDuration').value),
+            "electionPhaseDuration": parseInt(document.getElementById('electionPhaseDuration').value),
+            "numberOfRounds": parseInt(document.getElementById('numberOfRounds').value)
+        };
+
+        if (stompClient) {
+            stompClient.send('/app/create/setup', {}, JSON.stringify(setup));
+        }
+    }
+
+    function joinRoom() {
+        if (!currentRoomId) {
+            alert("Room has not been created yet. Please create a room first.");
+            return;
+        }
+
+        const joinPlayerDto = {
+            "playerId": document.getElementById('playerId').value,
+            "name": document.getElementById('name').value,
+            "roomId": currentRoomId,  // Use the stored room ID
+            "isLeader": document.getElementById('isLeader').checked,
+            "roleName": document.getElementById('roleName').value
+        };
+
+        if (stompClient) {
+            stompClient.send('/app/join', {}, JSON.stringify(joinPlayerDto));
+        }
+    }
+
+    window.onload = connect;
+</script>
+</body>
+</html>
